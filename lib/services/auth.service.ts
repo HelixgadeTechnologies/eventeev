@@ -94,7 +94,8 @@ export class AuthService {
   async getCurrentUser() {
     try {
       const response = await axiosInstance.get('/user/me');
-      const user = response.data ? { ...response.data, id: response.data.id || response.data._id } : null;
+      const raw = response.data?.user || response.data?.data || response.data;
+      const user = raw ? { ...raw, id: raw.id || raw._id } : null;
       return { user, error: null }
     } catch (error: any) {
       return { user: null, error: error.response?.data?.message || 'Failed to get current user' }
@@ -133,7 +134,9 @@ export class AuthService {
   async getProfile(userId: string) {
     try {
       const response = await axiosInstance.get(`/user/${userId}`);
-      return { data: response.data, error: null }
+      const raw = response.data?.user || response.data?.data || response.data;
+      const data = raw ? { ...raw, id: raw.id || raw._id } : null;
+      return { data, error: null }
     } catch (error: any) {
       return { data: null, error: error.response?.data?.message || 'Failed to get profile' }
     }
