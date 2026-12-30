@@ -13,7 +13,8 @@ export default function Navigation() {
         <div className="flex justify-end items-center gap-1.5 md:gap-3 bg-white px-4 md:px-6 py-2 md:py-3">
           <NotificationsComponent />
           <Avatar 
-            name={user ? `${user.firstName || ""} ${user.lastName || ""}`.trim() : "Guest User"} 
+            src={user?.avatar}
+            name={user ? `${user.firstName || ""} ${user.lastName || ""}`.trim() : ""} 
             fallback={user?.email} 
           />
           <FiMenu onClick={openMobile} className="text-xl md:hidden" />

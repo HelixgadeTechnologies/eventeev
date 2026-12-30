@@ -1,19 +1,36 @@
 import axiosInstance from "../axios";
 
+export interface NotificationPreferences {
+  registrations: boolean;
+  rsvps: boolean;
+  critical: boolean;
+  chat: boolean;
+  marketing?: boolean;
+}
+
 export interface ProfileUpdateData {
-  firstName: string;
-  lastName: string;
-  gender: string;
+  firstName?: string;
+  lastName?: string;
+  gender?: string;
   tZone?: string;    // Frontend name
   timezone?: string; // Backend name
-  country: string;
+  country?: string;
   avatar?: string;
-  orgName?: string;        // Frontend name
-  organisationName?: string; // Backend name
-  orgWebsite?: string;        // Frontend name
-  organisationWebsite?: string; // Backend name
-  orgIndustry?: string;        // Frontend name
+  orgName?: string;              // Frontend name
+  organisationName?: string;     // Backend name
+  orgWebsite?: string;           // Frontend name
+  organisationWebsite?: string;  // Backend name
+  orgIndustry?: string;          // Frontend name
   organisationIndustry?: string; // Backend name
+  jobTitle?: string;
+  location?: string;
+  phone?: string;
+  phoneNumber?: string;
+  bio?: string;
+  cityState?: string;
+  postalCode?: string;
+  taxId?: string;
+  notificationPreferences?: NotificationPreferences;
 }
 
 export interface OrganisationUpdateData {
@@ -27,32 +44,65 @@ export interface OrganisationUpdateData {
 
 class ProfileService {
   /**
+   * Fetch the authenticated user's profile directly from the backend
+   */
+  async getMyProfile() {
+    try {
+      const response = await axiosInstance.get("/api/user/me");
+      const raw = response.data?.user || response.data?.data || response.data;
+      const data = raw ? { ...raw, id: raw.id || raw._id } : null;
+      return { data, error: null };
+    } catch (error: any) {
+      console.error("Failed to fetch user profile:", error);
+      return {
+        data: null,
+        error: error.response?.data || { message: "Failed to fetch profile" },
+      };
+    }
+  }
+
+  /**
    * Update general user profile fields
    * @param userId The ID of the user to update
    * @param data Profile fields to update
    */
   async updateUserProfile(userId: string, data: ProfileUpdateData) {
     try {
-      // Map frontend fields to backend expectations
-      const payload = {
+      const payload: Record<string, any> = {
         firstName: data.firstName,
         lastName: data.lastName,
         gender: data.gender,
-        timezone: data.timezone || data.tZone,
+        timezone: data.timezone ?? data.tZone,
         country: data.country,
         avatar: data.avatar,
-        organisationName: data.organisationName || data.orgName,
-        organisationWebsite: data.organisationWebsite || data.orgWebsite,
-        organisationIndustry: data.organisationIndustry || data.orgIndustry,
+        organisationName: data.organisationName ?? data.orgName,
+        organisationWebsite: data.organisationWebsite ?? data.orgWebsite,
+        organisationIndustry: data.organisationIndustry ?? data.orgIndustry,
+        jobTitle: data.jobTitle,
+        location: data.location,
+        phone: data.phone ?? data.phoneNumber,
+        bio: data.bio,
+        cityState: data.cityState,
+        postalCode: data.postalCode,
+        taxId: data.taxId,
+        notificationPreferences: data.notificationPreferences,
       };
 
+      Object.keys(payload).forEach((key) => {
+        if (payload[key] === undefined) {
+          delete payload[key];
+        }
+      });
+
       const response = await axiosInstance.put(`/api/user/updateuser/${userId}`, payload);
-      return { data: response.data, error: null };
+      const raw = response.data?.user || response.data?.data || response.data;
+      const normalized = raw && typeof raw === "object" ? { ...raw, id: raw.id || raw._id || userId } : raw;
+      return { data: normalized, error: null };
     } catch (error: any) {
       console.error("Failed to update user profile:", error);
-      return { 
-        data: null, 
-        error: error.response?.data || { message: "Failed to update profile" } 
+      return {
+        data: null,
+        error: error.response?.data || { message: "Failed to update profile" },
       };
     }
   }
@@ -63,20 +113,38 @@ class ProfileService {
    */
   async updateOrganisationDetails(data: OrganisationUpdateData) {
     try {
-      // Map to backend fields
       const payload = {
-        organisationName: data.organisationName || data.orgName,
-        organisationWebsite: data.organisationWebsite || data.orgWebsite,
-        organisationIndustry: data.organisationIndustry || data.orgIndustry,
+        organisationName: data.organisationName ?? data.orgName,
+        organisationWebsite: data.organisationWebsite ?? data.orgWebsite,
+        organisationIndustry: data.organisationIndustry ?? data.orgIndustry,
       };
 
       const response = await axiosInstance.put("/api/auth/organisation", payload);
       return { data: response.data, error: null };
     } catch (error: any) {
       console.error("Failed to update organisation details:", error);
-      return { 
-        data: null, 
-        error: error.response?.data || { message: "Failed to update organisation" } 
+      return {
+        data: null,
+        error: error.response?.data || { message: "Failed to update organisation" },
+      };
+    }
+  }
+
+  /**
+   * Change password for the authenticated user
+   */
+  async changePassword(currentPassword: string, newPassword: string) {
+    try {
+      const response = await axiosInstance.put("/api/user/changepassword", {
+        currentPassword,
+        newPassword,
+      });
+      return { data: response.data, error: null };
+    } catch (error: any) {
+      console.error("Failed to change password:", error);
+      return {
+        data: null,
+        error: error.response?.data || { message: "Failed to change password" },
       };
     }
   }
@@ -87,7 +155,9 @@ class ProfileService {
   async getTeammates() {
     try {
       const response = await axiosInstance.get("/api/user/teammates");
-      return { data: response.data, error: null };
+      const raw = response.data;
+      const list = Array.isArray(raw) ? raw : raw?.teammates || raw?.data || [];
+      return { data: list, error: null };
     } catch (error: any) {
       console.error("Failed to fetch teammates:", error);
       return { data: [], error: error.response?.data || { message: "Failed to fetch teammates" } };
