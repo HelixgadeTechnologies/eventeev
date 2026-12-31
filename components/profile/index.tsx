@@ -109,7 +109,7 @@ const EMPTY_NOTIFY_PREFS: NotificationPreferences = {
 };
 
 const ShowProfile = () => {
-  const { user, loading: authLoading, refreshUser } = useAuth();
+  const { user, loading: authLoading, refreshUser, resetPassword } = useAuth();
   const [activeTab, setActiveTab] = useState<string>("profile");
 
   const [profileData, setProfileData] = useState<any | null>(null);
@@ -1013,6 +1013,34 @@ const ShowProfile = () => {
     confirmPass: "",
   });
   const [isSavingSecurity, setIsSavingSecurity] = useState(false);
+  const [isSendingResetLink, setIsSendingResetLink] = useState(false);
+
+  const handleSendSetPasswordLink = async () => {
+    if (!formData.email) return;
+    setIsSendingResetLink(true);
+    const { error } = await resetPassword(formData.email);
+    setIsSendingResetLink(false);
+
+    if (error) {
+      setStatusModal({
+        isOpen: true,
+        title: "Failed to Send Link",
+        description:
+          typeof error === "string"
+            ? error
+            : error.message || "Could not send password setup email. Please try again.",
+        variant: "error",
+      });
+      return;
+    }
+
+    setStatusModal({
+      isOpen: true,
+      title: "Set-Password Email Sent",
+      description: `We sent a link to ${formData.email}. Open it to set a password for your account.`,
+      variant: "success",
+    });
+  };
 
   const handleSecurityChange = (field: string, val: string) => {
     setSecurityData((prev) => ({ ...prev, [field]: val }));
@@ -1068,6 +1096,40 @@ const ShowProfile = () => {
   };
 
   const renderSecurityTab = () => {
+    const isGoogleOnlyAccount = activeUser?.hasPassword === false;
+
+    if (isGoogleOnlyAccount) {
+      return (
+        <div className="bg-white border border-[#E4E7EC] rounded-2xl shadow-sm p-6 md:p-8 space-y-6 animate-fadeIn">
+          <div>
+            <h3 className="text-lg font-bold text-[#1D2739]">Set an Account Password</h3>
+            <p className="text-xs text-[#667185] mt-0.5">
+              You currently sign in with Google and don&apos;t have an Eventeev password yet.
+            </p>
+          </div>
+
+          <div className="bg-gray-50 border border-[#E4E7EC] rounded-xl p-5 space-y-4">
+            <p className="text-sm text-[#344054] leading-relaxed">
+              To also sign in with your email (<span className="font-semibold text-[#1D2739]">{formData.email}</span>) and a password, we&apos;ll send a secure setup link to your inbox. Once set, you can sign in with either Google or your password.
+            </p>
+            <button
+              type="button"
+              onClick={handleSendSetPasswordLink}
+              disabled={isSendingResetLink || !formData.email}
+              className="h-11 px-6 font-semibold text-white bg-[#eb5017] rounded-lg hover:bg-[#eb5017]/90 transition-all shadow-sm shadow-[#eb5017]/10 inline-flex items-center gap-2 disabled:opacity-50"
+            >
+              {isSendingResetLink ? (
+                <Loader2 className="w-4 h-4 animate-spin" />
+              ) : (
+                <Mail className="w-4 h-4" />
+              )}
+              {isSendingResetLink ? "Sending Link..." : "Send Set-Password Link"}
+            </button>
+          </div>
+        </div>
+      );
+    }
+
     return (
       <div className="bg-white border border-[#E4E7EC] rounded-2xl shadow-sm p-6 md:p-8 space-y-6 animate-fadeIn">
         <div>
