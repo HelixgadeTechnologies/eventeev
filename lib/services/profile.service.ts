@@ -72,17 +72,18 @@ class ProfileService {
         firstName: data.firstName,
         lastName: data.lastName,
         gender: data.gender,
-        timezone: data.timezone ?? data.tZone,
+        // Field names must match eventeev-backend userController.updateUser
+        tZone: data.tZone ?? data.timezone,
         country: data.country,
         avatar: data.avatar,
-        organisationName: data.organisationName ?? data.orgName,
-        organisationWebsite: data.organisationWebsite ?? data.orgWebsite,
-        organisationIndustry: data.organisationIndustry ?? data.orgIndustry,
+        orgName: data.orgName ?? data.organisationName,
+        orgWebsite: data.orgWebsite ?? data.organisationWebsite,
+        orgIndustry: data.orgIndustry ?? data.organisationIndustry,
+        state: data.cityState,
         jobTitle: data.jobTitle,
         location: data.location,
         phone: data.phone ?? data.phoneNumber,
         bio: data.bio,
-        cityState: data.cityState,
         postalCode: data.postalCode,
         taxId: data.taxId,
         notificationPreferences: data.notificationPreferences,
@@ -114,9 +115,9 @@ class ProfileService {
   async updateOrganisationDetails(data: OrganisationUpdateData) {
     try {
       const payload = {
-        organisationName: data.organisationName ?? data.orgName,
-        organisationWebsite: data.organisationWebsite ?? data.orgWebsite,
-        organisationIndustry: data.organisationIndustry ?? data.orgIndustry,
+        orgName: data.orgName ?? data.organisationName,
+        orgWebsite: data.orgWebsite ?? data.organisationWebsite,
+        orgIndustry: data.orgIndustry ?? data.organisationIndustry,
       };
 
       const response = await axiosInstance.put("/api/auth/organisation", payload);
