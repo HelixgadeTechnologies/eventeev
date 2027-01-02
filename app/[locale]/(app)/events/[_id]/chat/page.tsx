@@ -2,7 +2,7 @@
 
 import { useState, useRef, useEffect } from "react";
 import Image from "next/image";
-import { FiSearch, FiMoreVertical, FiPaperclip, FiSmile, FiMessageSquare, FiCoffee } from "react-icons/fi";
+import { FiPaperclip, FiSmile, FiMessageSquare } from "react-icons/fi";
 import { IoSend as SendIcon } from "react-icons/io5";
 import { HiOutlineChatBubbleLeftRight, HiOutlineUsers } from "react-icons/hi2";
 import { Loader2 } from "lucide-react";
@@ -11,6 +11,7 @@ import EmojiPicker from "@/components/chat/EmojiPicker";
 import { chatService, Room } from "@/lib/services/chat.service";
 import { authService } from "@/lib/services/auth.service";
 import { attendeesService } from "@/lib/services/attendees.service";
+import { eventsService } from "@/lib/services/events.service";
 import { uploadService } from "@/lib/services/upload.service";
 import { toast } from "sonner";
 
@@ -36,6 +37,24 @@ export default function ChatPage() {
   const [unreadCounts, setUnreadCounts] = useState<Record<string, number>>({});
   const [eventMembers, setEventMembers] = useState<any[]>([]);
   const [startingDm, setStartingDm] = useState<string | null>(null);
+  const [connectionStatus, setConnectionStatus] = useState<'connected' | 'connecting' | 'disconnected'>('disconnected');
+  const [chatSettings, setChatSettings] = useState<{
+    enabled: boolean;
+    blockLinks: boolean;
+    allowPM: boolean;
+    allowReactions: boolean;
+    allowFiles: boolean;
+    theme: string;
+    fontSize: string;
+  }>({
+    enabled: true,
+    blockLinks: false,
+    allowPM: true,
+    allowReactions: true,
+    allowFiles: true,
+    theme: "standard",
+    fontSize: "medium",
+  });
 
   const fileInputRef = useRef<HTMLInputElement>(null);
   const messagesEndRef = useRef<HTMLDivElement>(null);
@@ -53,7 +72,9 @@ export default function ChatPage() {
 
         let token: string | null = null;
         try {
-          token = localStorage.getItem('x-auth-token');
+          token =
+            localStorage.getItem('x-auth-token') ||
+            sessionStorage.getItem('x-auth-token');
         } catch {}
 
         if (!token) {
@@ -62,17 +83,33 @@ export default function ChatPage() {
             const tokenData = await tokenRes.json();
             if (tokenData?.token) {
               token = tokenData.token;
-              try {
-                localStorage.setItem('x-auth-token', tokenData.token);
-              } catch {}
             }
           } catch (e) {}
         }
         if (token) {
           chatService.initSocket(token);
         }
-        
+
         if (!eventId) return;
+
+        // Fetch event chat settings
+        try {
+          const eventRes = await eventsService.getEventById(eventId as string);
+          const cs = eventRes?.data?.settings?.chat;
+          if (cs) {
+            setChatSettings({
+              enabled: cs.enabled ?? true,
+              blockLinks: cs.blockLinks ?? false,
+              allowPM: cs.allowPM ?? true,
+              allowReactions: cs.allowReactions ?? true,
+              allowFiles: cs.allowFiles ?? false,
+              theme: cs.theme || "standard",
+              fontSize: cs.fontSize || "medium",
+            });
+          }
+        } catch (err) {
+          console.error("Error fetching event chat settings:", err);
+        }
 
         // Fetch attendees for presence & activation check
         let attendeesList: any[] = [];
@@ -140,9 +177,15 @@ export default function ChatPage() {
       }
     };
 
+    const handleStatusChange = (status: 'connected' | 'connecting' | 'disconnected') => {
+      setConnectionStatus(status);
+    };
+    chatService.onConnectionChange(handleStatusChange);
+
     initChat();
 
     return () => {
+      chatService.offConnectionChange(handleStatusChange);
       chatService.disconnect();
     };
   }, [eventId]);
@@ -152,6 +195,13 @@ export default function ChatPage() {
     if (!activeRoom) return;
 
     const currentRoomId = activeRoom.id || (activeRoom as any)._id;
+    let isCancelled = false;
+
+    // Clear previous room messages immediately so old messages never leak across rooms
+    setMessages([]);
+    setRoomCount(0);
+    setIsActivated(false);
+
     chatService.joinRoom(currentRoomId);
     
     // Reset unread count for current room
@@ -164,7 +214,7 @@ export default function ChatPage() {
         const local = localStorage.getItem(`chat_history_${eventId}_${currentRoomId}`);
         if (local) {
           const parsed = JSON.parse(local);
-          if (Array.isArray(parsed) && parsed.length > 0) {
+          if (Array.isArray(parsed) && parsed.length > 0 && !isCancelled) {
             cached = parsed;
             setMessages(parsed);
             scrollToBottom();
@@ -175,6 +225,7 @@ export default function ChatPage() {
       // 2. Fetch history from backend
       try {
         const history = await chatService.getMessages(currentRoomId);
+        if (isCancelled) return;
         const msgs = Array.isArray(history) ? history : (history?.messages || (history as any)?.data || []);
         const backendMessages = Array.isArray(msgs) ? msgs : [];
 
@@ -233,14 +284,24 @@ export default function ChatPage() {
       }
     };
 
+    const handleSocketError = (err: { message?: string }) => {
+      if (err?.message) {
+        toast.error(err.message);
+      }
+    };
+
     chatService.onReceiveMessage(handleNewMessage);
     chatService.onRoomStatus(handleRoomStatus);
+    chatService.onError(handleSocketError);
 
     return () => {
+      isCancelled = true;
+      chatService.leaveRoom(currentRoomId);
       chatService.offReceiveMessage(handleNewMessage);
       chatService.offRoomStatus(handleRoomStatus);
+      chatService.offError(handleSocketError);
     };
-  }, [activeRoom]);
+  }, [activeRoom, eventId]);
 
   const scrollToBottom = () => {
     setTimeout(() => {
@@ -252,17 +313,23 @@ export default function ChatPage() {
     if (e) e.preventDefault();
     if (!inputText.trim() || !activeRoom || !currentUser) return;
 
+    if (connectionStatus !== 'connected') {
+      toast.error("You are disconnected from chat. Waiting to reconnect...");
+      return;
+    }
+
     const currentRoomId = activeRoom.id || (activeRoom as any)._id;
     const text = inputText.trim();
+    const tempId = `temp_${Date.now()}_${Math.random().toString(36).substring(2, 9)}`;
 
-    // Optimistically render immediately so the sender sees their message without waiting
+    // Optimistically render immediately; roll back if server ack fails
     const optimisticMessage = {
-      _id: `temp_${Date.now()}_${Math.random().toString(36).substring(2, 9)}`,
+      _id: tempId,
       room: currentRoomId,
       sender: {
         _id: currentUser.id || currentUser._id,
         id: currentUser.id || currentUser._id,
-        name: currentUser.name || "User",
+        name: currentUser.name || `${currentUser.firstName || ""} ${currentUser.lastName || ""}`.trim() || "User",
         avatar: currentUser.avatar
       },
       content: text,
@@ -270,13 +337,7 @@ export default function ChatPage() {
       createdAt: new Date().toISOString()
     };
 
-    setMessages(prev => {
-      const updated = [...prev, optimisticMessage];
-      try {
-        localStorage.setItem(`chat_history_${eventId}_${currentRoomId}`, JSON.stringify(updated.slice(-100)));
-      } catch (e) {}
-      return updated;
-    });
+    setMessages(prev => [...prev, optimisticMessage]);
     setInputText("");
     setShowEmojiPicker(false);
     scrollToBottom();
@@ -288,7 +349,24 @@ export default function ChatPage() {
       type: 'user_message'
     };
 
-    chatService.sendMessage(messageData);
+    chatService.sendMessage(messageData, (res) => {
+      if (!res?.ok) {
+        // Roll back optimistic message and restore input text
+        setMessages(prev => prev.filter(m => m._id !== tempId));
+        setInputText(text);
+        toast.error(res?.error || "Message failed to send");
+        return;
+      }
+      if (res.message) {
+        setMessages(prev => {
+          const updated = prev.map(m => (m._id === tempId ? res.message : m));
+          try {
+            localStorage.setItem(`chat_history_${eventId}_${currentRoomId}`, JSON.stringify(updated.slice(-100)));
+          } catch (e) {}
+          return updated;
+        });
+      }
+    });
   };
 
   const handleEmojiSelect = (emoji: string) => {
@@ -315,13 +393,14 @@ export default function ChatPage() {
 
       const imageUrl = data.url || data.secure_url || data.image || data;
       const currentRoomId = activeRoom.id || (activeRoom as any)._id;
+      const tempId = `temp_${Date.now()}_${Math.random().toString(36).substring(2, 9)}`;
       const optimisticMessage = {
-        _id: `temp_${Date.now()}_${Math.random().toString(36).substring(2, 9)}`,
+        _id: tempId,
         room: currentRoomId,
         sender: {
           _id: currentUser.id || currentUser._id,
           id: currentUser.id || currentUser._id,
-          name: currentUser.name || "User",
+          name: currentUser.name || `${currentUser.firstName || ""} ${currentUser.lastName || ""}`.trim() || "User",
           avatar: currentUser.avatar
         },
         content: typeof imageUrl === 'string' ? imageUrl : JSON.stringify(imageUrl),
@@ -329,13 +408,7 @@ export default function ChatPage() {
         createdAt: new Date().toISOString()
       };
 
-      setMessages(prev => {
-        const updated = [...prev, optimisticMessage];
-        try {
-          localStorage.setItem(`chat_history_${eventId}_${currentRoomId}`, JSON.stringify(updated.slice(-100)));
-        } catch (e) {}
-        return updated;
-      });
+      setMessages(prev => [...prev, optimisticMessage]);
       scrollToBottom();
 
       const messageData = {
@@ -345,8 +418,23 @@ export default function ChatPage() {
         type: 'image'
       };
 
-      chatService.sendMessage(messageData);
-      toast.success("Image sent!", { id: "chat-upload" });
+      chatService.sendMessage(messageData, (res) => {
+        if (!res?.ok) {
+          setMessages(prev => prev.filter(m => m._id !== tempId));
+          toast.error(res?.error || "Failed to send image", { id: "chat-upload" });
+          return;
+        }
+        if (res.message) {
+          setMessages(prev => {
+            const updated = prev.map(m => (m._id === tempId ? res.message : m));
+            try {
+              localStorage.setItem(`chat_history_${eventId}_${currentRoomId}`, JSON.stringify(updated.slice(-100)));
+            } catch (e) {}
+            return updated;
+          });
+        }
+        toast.success("Image sent!", { id: "chat-upload" });
+      });
     } catch (err) {
       console.error("Upload error:", err);
       toast.error("Failed to upload image", { id: "chat-upload" });
@@ -358,6 +446,10 @@ export default function ChatPage() {
 
   const handleOpenDirectChat = async (member: any) => {
     if (!eventId) return;
+    if (!chatSettings.allowPM) {
+      toast.error("Private messaging is disabled in Chat Settings.");
+      return;
+    }
     const memberId = member.id || member._id || member.attendeeId;
     setStartingDm(memberId || member.email);
     try {
@@ -449,9 +541,31 @@ export default function ChatPage() {
                     : activeRoom.type === 'general' ? 'Public Lobby' : 'Group Channel'}
                 </p>
               </div>
-              <div className="flex items-center gap-4 text-gray-400">
-                <button className="hover:text-[#EB5017] transition-colors"><FiSearch size={20} /></button>
-                <button className="hover:text-[#EB5017] transition-colors"><FiMoreVertical size={20} /></button>
+              <div className="flex items-center gap-3">
+                <span
+                  className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[10px] font-black uppercase tracking-wider border ${
+                    connectionStatus === 'connected'
+                      ? 'bg-green-50 text-green-700 border-green-200'
+                      : connectionStatus === 'connecting'
+                      ? 'bg-amber-50 text-amber-700 border-amber-200'
+                      : 'bg-red-50 text-red-700 border-red-200'
+                  }`}
+                >
+                  <span
+                    className={`w-1.5 h-1.5 rounded-full ${
+                      connectionStatus === 'connected'
+                        ? 'bg-green-500'
+                        : connectionStatus === 'connecting'
+                        ? 'bg-amber-500 animate-pulse'
+                        : 'bg-red-500'
+                    }`}
+                  />
+                  {connectionStatus === 'connected'
+                    ? 'Live'
+                    : connectionStatus === 'connecting'
+                    ? 'Connecting'
+                    : 'Offline'}
+                </span>
               </div>
             </>
           ) : (
@@ -537,7 +651,9 @@ export default function ChatPage() {
                         </a>
                       </div>
                     ) : (
-                      <div className={`px-6 py-4 rounded-[20px] shadow-sm text-sm font-medium leading-relaxed border-2 ${
+                      <div className={`px-6 py-4 rounded-[20px] shadow-sm font-medium leading-relaxed border-2 ${
+                        chatSettings.fontSize === 'small' ? 'text-xs' : chatSettings.fontSize === 'large' ? 'text-base' : 'text-sm'
+                      } ${
                         isSelf 
                           ? "bg-[#EB5017] text-white rounded-tr-none border-[#EB5017]" 
                           : "bg-[#F3EBE3]/50 text-[#1B1818] rounded-tl-none border-transparent"
@@ -576,41 +692,49 @@ export default function ChatPage() {
         </div>
 
         {/* Input Area */}
-        <div className={`px-8 pb-8 pt-4 transition-opacity duration-300 ${(!activeRoom || (activeRoom.type !== 'private' && !isActivated && !hasEnoughAttendees)) ? 'opacity-50 pointer-events-none grayscale' : 'opacity-100'}`}>
+        <div className={`px-8 pb-8 pt-4 transition-opacity duration-300 ${(!activeRoom || !chatSettings.enabled || connectionStatus !== 'connected' || (activeRoom.type !== 'private' && !isActivated && !hasEnoughAttendees)) ? 'opacity-50 pointer-events-none grayscale' : 'opacity-100'}`}>
           <div className="bg-white border border-gray-100 rounded-[20px] p-2 flex items-center gap-2 shadow-lg shadow-gray-100/50 relative">
-            <button 
-              disabled={!activeRoom}
-              onClick={() => setShowEmojiPicker(!showEmojiPicker)}
-              className={`p-3 transition-colors ${showEmojiPicker ? "text-[#EB5017]" : "text-gray-400 hover:text-[#EB5017]"}`}
-            >
-              <FiSmile size={24} />
-            </button>
-            {showEmojiPicker && (
-              <EmojiPicker 
-                onSelect={handleEmojiSelect} 
-                onClose={() => setShowEmojiPicker(false)} 
-              />
+            {chatSettings.allowReactions && (
+              <>
+                <button 
+                  disabled={!activeRoom}
+                  onClick={() => setShowEmojiPicker(!showEmojiPicker)}
+                  className={`p-3 transition-colors ${showEmojiPicker ? "text-[#EB5017]" : "text-gray-400 hover:text-[#EB5017]"}`}
+                >
+                  <FiSmile size={24} />
+                </button>
+                {showEmojiPicker && (
+                  <EmojiPicker 
+                    onSelect={handleEmojiSelect} 
+                    onClose={() => setShowEmojiPicker(false)} 
+                  />
+                )}
+              </>
             )}
-            <input 
-              type="file" 
-              ref={fileInputRef} 
-              className="hidden" 
-              accept="image/*"
-              onChange={handleFileChange}
-            />
-            <button 
-              disabled={!activeRoom || isUploading}
-              onClick={handleAttachClick}
-              className="p-3 text-gray-400 hover:text-[#EB5017] transition-colors disabled:opacity-50"
-              title="Attach Image"
-            >
-              {isUploading ? <Loader2 size={22} className="animate-spin text-[#EB5017]" /> : <FiPaperclip size={24} />}
-            </button>
+            {chatSettings.allowFiles && (
+              <>
+                <input 
+                  type="file" 
+                  ref={fileInputRef} 
+                  className="hidden" 
+                  accept="image/*"
+                  onChange={handleFileChange}
+                />
+                <button 
+                  disabled={!activeRoom || isUploading}
+                  onClick={handleAttachClick}
+                  className="p-3 text-gray-400 hover:text-[#EB5017] transition-colors disabled:opacity-50"
+                  title="Attach Image"
+                >
+                  {isUploading ? <Loader2 size={22} className="animate-spin text-[#EB5017]" /> : <FiPaperclip size={24} />}
+                </button>
+              </>
+            )}
             <form onSubmit={handleSendMessage} className="flex-grow flex items-center gap-2">
               <input 
                 type="text" 
-                disabled={!activeRoom}
-                placeholder={!activeRoom ? "Please select a room first..." : isDirectRoom(activeRoom) ? `Direct message to ${getRoomDisplayName(activeRoom, currentUser)}...` : activeRoom.name === "General Lobby" ? "Type a message to the lobby..." : `Message ${activeRoom.name}...`}
+                disabled={!activeRoom || !chatSettings.enabled || connectionStatus !== 'connected'}
+                placeholder={!chatSettings.enabled ? "Live chat is disabled in Chat Settings" : connectionStatus !== 'connected' ? "Reconnecting to chat..." : !activeRoom ? "Please select a room first..." : isDirectRoom(activeRoom) ? `Direct message to ${getRoomDisplayName(activeRoom, currentUser)}...` : activeRoom.name === "General Lobby" ? "Type a message to the lobby..." : `Message ${activeRoom.name}...`}
                 className="flex-grow bg-transparent outline-none text-sm font-semibold text-[#1B1818] placeholder:text-gray-300 px-2"
                 value={inputText}
                 onChange={(e) => setInputText(e.target.value)}
@@ -618,7 +742,7 @@ export default function ChatPage() {
               />
               <button 
                 type="submit"
-                disabled={!activeRoom || !inputText.trim()}
+                disabled={!activeRoom || !inputText.trim() || !chatSettings.enabled || connectionStatus !== 'connected'}
                 className="bg-[#EB5017] text-white pl-8 pr-6 py-3.5 rounded-xl font-black text-sm flex items-center justify-center gap-2 hover:bg-[#d64815] transition-all transform active:scale-95 shadow-md shadow-[#EB5017]/20 disabled:bg-gray-200 disabled:shadow-none"
               >
                 Send <SendIcon className="-rotate-12 ml-1" />

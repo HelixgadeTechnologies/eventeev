@@ -137,6 +137,8 @@ export default function ChatSettings() {
                 <div className="space-y-1.5">
                   <Label className="text-xs font-bold text-[#1B1818]">Profanity Filter Strength</Label>
                   <select 
+                    value={profanityFilter}
+                    onChange={(e) => setProfanityFilter(e.target.value)}
                     className="w-full bg-white border border-gray-200 rounded-lg px-3 py-1.5 text-xs font-medium text-[#1B1818] focus:ring-1 focus:ring-[#EB5017]/10 focus:border-[#EB5017] transition-all outline-none appearance-none"
                   >
                     <option>Low</option>
