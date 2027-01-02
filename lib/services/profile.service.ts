@@ -190,6 +190,59 @@ class ProfileService {
       return { data: null, error: error.response?.data || { message: "Failed to remove teammate" } };
     }
   }
+
+  /**
+   * Fetch current user's referral code and referred signups
+   */
+  async getReferrals() {
+    try {
+      const response = await axiosInstance.get("/api/user/referrals");
+      return { data: response.data, error: null };
+    } catch (error: any) {
+      return {
+        data: null,
+        error: error.response?.data || { message: "Failed to load referrals" },
+      };
+    }
+  }
+
+  /**
+   * Send a referral invitation email to a friend or family member
+   */
+  async sendReferralInvite(email: string, name?: string) {
+    try {
+      const response = await axiosInstance.post("/api/user/referrals/invite", {
+        email,
+        name,
+      });
+      return { data: response.data, error: null };
+    } catch (error: any) {
+      return {
+        data: null,
+        error: error.response?.data || { message: "Failed to send invitation" },
+      };
+    }
+  }
+
+  /**
+   * Submit a support inquiry from the Help Center
+   */
+  async submitSupportContact(data: {
+    name: string;
+    email: string;
+    subject: string;
+    message: string;
+  }) {
+    try {
+      const response = await axiosInstance.post("/api/support/contact", data);
+      return { data: response.data, error: null };
+    } catch (error: any) {
+      return {
+        data: null,
+        error: error.response?.data || { message: "Failed to send support message" },
+      };
+    }
+  }
 }
 
 export const profileService = new ProfileService();
