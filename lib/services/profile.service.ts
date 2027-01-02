@@ -278,6 +278,21 @@ class ProfileService {
       };
     }
   }
+
+  /**
+   * Mark a user's support ticket as read
+   */
+  async markSupportTicketRead(ticketId: string) {
+    try {
+      const response = await axiosInstance.patch(`/api/support/tickets/${ticketId}/read`);
+      return { data: response.data, error: null };
+    } catch (error: any) {
+      return {
+        data: null,
+        error: error.response?.data || { message: "Failed to mark ticket as read" },
+      };
+    }
+  }
 }
 
 export const profileService = new ProfileService();

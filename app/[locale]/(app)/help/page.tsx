@@ -1,7 +1,6 @@
 "use client";
 
-import React, { useState, useMemo, useEffect, useCallback } from "react";
-import { useSearchParams } from "next/navigation";
+import React, { useState, useMemo, useEffect } from "react";
 import { Link } from "@/i18n/routing";
 import { useAuth } from "@/context/AuthContext";
 import { profileService } from "@/lib/services/profile.service";
@@ -136,8 +135,6 @@ const QUICK_TOPICS: Array<{
 
 export default function HelpCenterPage() {
   const { user } = useAuth();
-  const searchParams = useSearchParams();
-  const targetTicketId = searchParams?.get("ticket");
   const [searchQuery, setSearchQuery] = useState("");
   const [activeCategory, setActiveCategory] = useState<FaqCategory>("All");
   const [openIndex, setOpenIndex] = useState<number | null>(0);
@@ -150,32 +147,7 @@ export default function HelpCenterPage() {
   });
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [submitted, setSubmitted] = useState(false);
-
-  const [tickets, setTickets] = useState<any[]>([]);
-  const [loadingTickets, setLoadingTickets] = useState(true);
-  const [expandedTicketId, setExpandedTicketId] = useState<string | null>(null);
-  const [replyDrafts, setReplyDrafts] = useState<Record<string, string>>({});
-  const [sendingReplyId, setSendingReplyId] = useState<string | null>(null);
-
-  const loadMyTickets = useCallback(async () => {
-    setLoadingTickets(true);
-    const { data } = await profileService.getMySupportTickets();
-    const list = data || [];
-    setTickets(list);
-    if (targetTicketId && list.some((t: any) => (t._id || t.id) === targetTicketId)) {
-      setExpandedTicketId(targetTicketId);
-      setTimeout(() => {
-        document
-          .getElementById(`support-ticket-${targetTicketId}`)
-          ?.scrollIntoView({ behavior: "smooth", block: "center" });
-      }, 150);
-    }
-    setLoadingTickets(false);
-  }, [targetTicketId]);
-
-  useEffect(() => {
-    loadMyTickets();
-  }, [loadMyTickets]);
+  const [lastTicketId, setLastTicketId] = useState<string | null>(null);
 
   useEffect(() => {
     if (user) {
@@ -215,7 +187,7 @@ export default function HelpCenterPage() {
     }
 
     setIsSubmitting(true);
-    const { error } = await profileService.submitSupportContact({
+    const { data, error } = await profileService.submitSupportContact({
       name: contactForm.name.trim(),
       email: contactForm.email.trim(),
       subject: contactForm.subject.trim(),
@@ -228,39 +200,15 @@ export default function HelpCenterPage() {
       return;
     }
 
+    const createdId = data?.ticket?._id || data?.ticket?.id || null;
+    setLastTicketId(createdId);
     setSubmitted(true);
     setContactForm((prev) => ({ ...prev, message: "" }));
     toast.success("Your message has been sent to our support team!");
-    loadMyTickets();
-  };
-
-  const handleTicketReply = async (e: React.FormEvent, ticketId: string) => {
-    e.preventDefault();
-    const text = (replyDrafts[ticketId] || "").trim();
-    if (!text) return;
-
-    setSendingReplyId(ticketId);
-    const { data, error } = await profileService.replyToSupportTicket(ticketId, text);
-    setSendingReplyId(null);
-
-    if (error) {
-      toast.error(error.message || "Failed to send follow-up reply");
-      return;
-    }
-
-    setReplyDrafts((prev) => ({ ...prev, [ticketId]: "" }));
-    if (data?.ticket) {
-      setTickets((prev) =>
-        prev.map((t) => ((t._id || t.id) === ticketId ? data.ticket : t))
-      );
-    } else {
-      loadMyTickets();
-    }
-    toast.success("Follow-up sent to support!");
   };
 
   return (
-    <div className="max-w-7xl mx-auto space-y-8 pb-12 font-sans">
+    <div className="space-y-8 font-sans">
       {/* Hero Banner */}
       <section className="bg-gradient-to-r from-[#1B1818] via-[#2D2828] to-[#1B1818] text-white p-8 md:p-10 rounded-[28px] shadow-lg relative overflow-hidden">
         <div className="absolute inset-0 bg-[radial-gradient(circle_at_top_right,rgba(235,80,23,0.22),transparent_50%)]" />
@@ -452,7 +400,10 @@ export default function HelpCenterPage() {
         {/* Right: Contact Form & Direct Channels */}
         <div className="lg:col-span-5 space-y-6">
           {/* Support Form */}
-          <div className="bg-white border border-[#E4E7EC] rounded-2xl p-6 md:p-7 shadow-sm space-y-5">
+          <div
+            id="contact-support"
+            className="bg-white border border-[#E4E7EC] rounded-2xl p-6 md:p-7 shadow-sm space-y-5"
+          >
             <div>
               <h2 className="text-lg font-black text-[#1D2739]">
                 Send Us a Message
@@ -475,13 +426,26 @@ export default function HelpCenterPage() {
                     back to you shortly.
                   </p>
                 </div>
-                <button
-                  type="button"
-                  onClick={() => setSubmitted(false)}
-                  className="text-xs font-semibold text-[#EB5017] hover:underline"
-                >
-                  Send another message
-                </button>
+                <div className="flex items-center justify-center gap-4 pt-1">
+                  <Link
+                    href={
+                      lastTicketId
+                        ? `/help/conversations?ticket=${lastTicketId}`
+                        : "/help/conversations"
+                    }
+                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#EB5017] hover:bg-[#d64815] text-white text-xs font-bold transition-colors"
+                  >
+                    Open Conversation
+                    <ArrowRight className="w-3.5 h-3.5" />
+                  </Link>
+                  <button
+                    type="button"
+                    onClick={() => setSubmitted(false)}
+                    className="text-xs font-semibold text-[#EB5017] hover:underline"
+                  >
+                    Send another
+                  </button>
+                </div>
               </div>
             ) : (
               <form onSubmit={handleContactSubmit} className="space-y-4">
@@ -652,194 +616,6 @@ export default function HelpCenterPage() {
           </div>
         </div>
       </div>
-
-      {/* My Support Tickets & Admin Replies */}
-      <section className="bg-white border border-[#E4E7EC] rounded-2xl shadow-sm overflow-hidden">
-        <div className="p-6 border-b border-[#F0F2F5] flex items-center justify-between gap-4">
-          <div>
-            <h2 className="text-lg font-black text-[#1D2739]">
-              My Support Tickets
-            </h2>
-            <p className="text-xs text-[#667185] mt-0.5">
-              Track your inquiries and read responses from the Eventeev admin team.
-            </p>
-          </div>
-          <span className="text-xs font-bold px-2.5 py-1 rounded-full bg-gray-100 text-[#475367]">
-            {tickets.length} ticket{tickets.length === 1 ? "" : "s"}
-          </span>
-        </div>
-
-        {loadingTickets ? (
-          <div className="p-10 flex items-center justify-center">
-            <Loader2 className="w-6 h-6 text-[#EB5017] animate-spin" />
-          </div>
-        ) : tickets.length === 0 ? (
-          <div className="p-10 text-center space-y-1">
-            <p className="text-sm font-bold text-[#1D2739]">
-              No support tickets yet
-            </p>
-            <p className="text-xs text-[#667185]">
-              Messages you send using the form above will appear here along with
-              admin replies.
-            </p>
-          </div>
-        ) : (
-          <div className="divide-y divide-[#F0F2F5]">
-            {tickets.map((ticket) => {
-              const id = ticket._id || ticket.id;
-              const refCode = String(id).slice(-6).toUpperCase();
-              const isExpanded = expandedTicketId === id;
-              const replies = Array.isArray(ticket.replies) ? ticket.replies : [];
-              const statusStyle =
-                ticket.status === "resolved"
-                  ? "bg-green-50 border-green-200 text-green-700"
-                  : ticket.status === "in_progress"
-                  ? "bg-blue-50 border-blue-200 text-blue-700"
-                  : "bg-amber-50 border-amber-200 text-amber-700";
-
-              return (
-                <div
-                  key={id}
-                  id={`support-ticket-${id}`}
-                  className="p-5 md:p-6 space-y-4"
-                >
-                  <button
-                    type="button"
-                    onClick={() => setExpandedTicketId(isExpanded ? null : id)}
-                    className="w-full flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-left cursor-pointer"
-                  >
-                    <div className="space-y-1">
-                      <div className="flex items-center gap-2 flex-wrap">
-                        <span className="text-[10px] font-black text-[#EB5017] uppercase tracking-wider">
-                          #{refCode}
-                        </span>
-                        <span
-                          className={`text-[10px] font-bold px-2 py-0.5 rounded-full border uppercase ${statusStyle}`}
-                        >
-                          {String(ticket.status || "open").replace("_", " ")}
-                        </span>
-                        {replies.length > 0 && (
-                          <span className="text-[11px] font-semibold text-[#667185]">
-                            {replies.length} repl{replies.length === 1 ? "y" : "ies"}
-                          </span>
-                        )}
-                      </div>
-                      <h3 className="text-sm font-bold text-[#1D2739]">
-                        {ticket.subject}
-                      </h3>
-                      <p className="text-xs text-[#667185] line-clamp-1">
-                        {ticket.message}
-                      </p>
-                    </div>
-                    <div className="flex items-center gap-3 shrink-0">
-                      <span className="text-xs text-[#667185]">
-                        {ticket.updatedAt
-                          ? new Date(ticket.updatedAt).toLocaleDateString()
-                          : ""}
-                      </span>
-                      <ChevronDown
-                        className={`w-4 h-4 text-[#667185] transition-transform ${
-                          isExpanded ? "rotate-180 text-[#EB5017]" : ""
-                        }`}
-                      />
-                    </div>
-                  </button>
-
-                  {isExpanded && (
-                    <div className="pt-3 border-t border-[#F0F2F5] space-y-3">
-                      {!(
-                        replies[0]?.senderRole === "admin" &&
-                        replies[0]?.message === ticket.message
-                      ) && (
-                        <div className="p-3.5 rounded-xl bg-gray-50 border border-[#F0F2F5] space-y-1">
-                          <div className="flex items-center justify-between text-[11px]">
-                            <span className="font-bold text-[#1D2739]">
-                              You ({ticket.name})
-                            </span>
-                            <span className="text-[#667185]">
-                              {ticket.createdAt
-                                ? new Date(ticket.createdAt).toLocaleString()
-                                : ""}
-                            </span>
-                          </div>
-                          <p className="text-xs text-[#344054] whitespace-pre-wrap leading-relaxed">
-                            {ticket.message}
-                          </p>
-                        </div>
-                      )}
-
-                      {replies.map((rep: any, idx: number) => {
-                        const isAdmin = rep.senderRole === "admin";
-                        return (
-                          <div
-                            key={rep._id || idx}
-                            className={`p-3.5 rounded-xl border space-y-1 ${
-                              isAdmin
-                                ? "bg-[#FFF8F2] border-[#FFD9B3]"
-                                : "bg-gray-50 border-[#F0F2F5]"
-                            }`}
-                          >
-                            <div className="flex items-center justify-between text-[11px]">
-                              <span
-                                className={`font-bold ${
-                                  isAdmin ? "text-[#EB5017]" : "text-[#1D2739]"
-                                }`}
-                              >
-                                {rep.senderName || (isAdmin ? "Eventeev Support" : "You")}
-                                {isAdmin && " · Admin"}
-                              </span>
-                              <span className="text-[#667185]">
-                                {rep.createdAt
-                                  ? new Date(rep.createdAt).toLocaleString()
-                                  : ""}
-                              </span>
-                            </div>
-                            <p className="text-xs text-[#344054] whitespace-pre-wrap leading-relaxed">
-                              {rep.message}
-                            </p>
-                          </div>
-                        );
-                      })}
-
-                      <form
-                        onSubmit={(e) => handleTicketReply(e, id)}
-                        className="flex gap-2 pt-1"
-                      >
-                        <input
-                          type="text"
-                          value={replyDrafts[id] || ""}
-                          onChange={(e) =>
-                            setReplyDrafts((prev) => ({
-                              ...prev,
-                              [id]: e.target.value,
-                            }))
-                          }
-                          placeholder="Write a follow-up reply..."
-                          className="flex-1 h-10 px-3 text-xs border border-[#D0D5DD] rounded-lg outline-none focus:border-[#EB5017]"
-                        />
-                        <button
-                          type="submit"
-                          disabled={
-                            sendingReplyId === id || !(replyDrafts[id] || "").trim()
-                          }
-                          className="h-10 px-4 rounded-lg bg-[#EB5017] hover:bg-[#d64815] text-white text-xs font-bold inline-flex items-center gap-1.5 disabled:opacity-50 cursor-pointer"
-                        >
-                          {sendingReplyId === id ? (
-                            <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                          ) : (
-                            <Send className="w-3.5 h-3.5" />
-                          )}
-                          Reply
-                        </button>
-                      </form>
-                    </div>
-                  )}
-                </div>
-              );
-            })}
-          </div>
-        )}
-      </section>
     </div>
   );
 }

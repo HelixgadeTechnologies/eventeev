@@ -102,6 +102,12 @@ export const breadcrumbMap = [
     exact: true,
   },
   {
+    pattern: "/help/conversations",
+    title: "Admin Conversations",
+    subtitle: "View and reply to support conversations grouped by reported issue",
+    exact: true,
+  },
+  {
     pattern: "/refer",
     title: "Refer Family & Friends",
     subtitle: "Invite others to plan and host unforgettable events on Eventeev",
