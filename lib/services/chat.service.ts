@@ -39,6 +39,7 @@ export interface Room {
 class ChatService {
   private socket: Socket | null = null;
   private activeRoomId: string | null = null;
+  private presenceEventId: string | null = null;
   private connectionStatus: 'connected' | 'connecting' | 'disconnected' = 'disconnected';
   private connectionListeners: ((status: 'connected' | 'connecting' | 'disconnected') => void)[] = [];
 
@@ -83,6 +84,9 @@ class ChatService {
 
     this.socket.on('connect', () => {
       this.notifyStatus('connected');
+      if (this.presenceEventId) {
+        this.socket?.emit('join_event_presence', this.presenceEventId);
+      }
       if (this.activeRoomId) {
         this.socket?.emit('join_room', this.activeRoomId);
       }
@@ -182,13 +186,99 @@ class ChatService {
     }
   }
 
+  joinEventPresence(eventId: string) {
+    this.presenceEventId = eventId;
+    if (this.socket?.connected) {
+      this.socket.emit('join_event_presence', eventId);
+    }
+  }
+
+  onPresenceUpdate(callback: (payload: { eventId: string; onlineUserIds: string[] }) => void) {
+    if (this.socket) {
+      this.socket.on('presence_update', callback);
+    }
+  }
+
+  offPresenceUpdate(callback?: (payload: any) => void) {
+    if (this.socket) {
+      if (callback) {
+        this.socket.off('presence_update', callback);
+      } else {
+        this.socket.off('presence_update');
+      }
+    }
+  }
+
+  onMessageDeleted(callback: (payload: { messageId: string; roomId: string }) => void) {
+    if (this.socket) {
+      this.socket.on('message_deleted', callback);
+    }
+  }
+
+  offMessageDeleted(callback?: (payload: any) => void) {
+    if (this.socket) {
+      if (callback) {
+        this.socket.off('message_deleted', callback);
+      } else {
+        this.socket.off('message_deleted');
+      }
+    }
+  }
+
+  onMessageReaction(
+    callback: (payload: {
+      messageId: string;
+      roomId: string;
+      reactions: Array<{ emoji: string; userIds: string[] }>;
+    }) => void
+  ) {
+    if (this.socket) {
+      this.socket.on('message_reaction', callback);
+    }
+  }
+
+  offMessageReaction(callback?: (payload: any) => void) {
+    if (this.socket) {
+      if (callback) {
+        this.socket.off('message_reaction', callback);
+      } else {
+        this.socket.off('message_reaction');
+      }
+    }
+  }
+
   disconnect() {
     this.activeRoomId = null;
+    this.presenceEventId = null;
     if (this.socket) {
       this.socket.disconnect();
       this.socket = null;
     }
     this.notifyStatus('disconnected');
+  }
+
+  async deleteMessage(messageId: string) {
+    try {
+      const response = await axiosInstance.delete(`/api/chat/messages/${messageId}`);
+      return { data: response.data, error: null };
+    } catch (error: any) {
+      return {
+        data: null,
+        error: error.response?.data || { message: 'Failed to delete message' },
+      };
+    }
+  }
+
+  async toggleReaction(messageId: string, emoji: string) {
+    try {
+      const response = await axiosInstance.post(`/api/chat/messages/${messageId}/react`, { emoji });
+      return { data: response.data, error: null };
+    } catch (error: any) {
+      return {
+        data: null,
+        error: error.response?.data || { message: 'Failed to update reaction' },
+      };
+    }
   }
 
   async getRooms(eventId: string) {
