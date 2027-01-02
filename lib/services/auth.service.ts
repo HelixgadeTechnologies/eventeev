@@ -6,6 +6,7 @@ export interface SignUpData {
   lastName: string
   email: string
   password: string
+  referralCode?: string
 }
 
 export interface SignInData {

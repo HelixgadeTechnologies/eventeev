@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, ChangeEvent, FormEvent, useEffect } from "react";
+import { useSearchParams } from "next/navigation";
 import { useRouter, Link } from "@/i18n/routing";
 import { useTranslations } from "next-intl";
 import InputComponent from "@/components/ui/InputComponent";
@@ -16,6 +17,8 @@ import Button from "@/components/ui/Button";
 export default function SignUpComponent() {
   const t = useTranslations('Auth');
   const router = useRouter();
+  const searchParams = useSearchParams();
+  const referralCode = searchParams?.get("ref") || undefined;
   const { signUp, user, loading: authLoading } = useAuth();
 
   useEffect(() => {
@@ -74,7 +77,8 @@ export default function SignUpComponent() {
         userData.firstName,
         userData.lastName,
         userData.email,
-        userData.password
+        userData.password,
+        referralCode
       );
 
       if (signUpError) {

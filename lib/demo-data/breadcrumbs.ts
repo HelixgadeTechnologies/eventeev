@@ -95,5 +95,17 @@ export const breadcrumbMap = [
     subtitle: "Track all activity across your events",
     exact: true,
   },
+  {
+    pattern: "/help",
+    title: "Help Center",
+    subtitle: "Guides, FAQs, and direct support from the Eventeev team",
+    exact: true,
+  },
+  {
+    pattern: "/refer",
+    title: "Refer Family & Friends",
+    subtitle: "Invite others to plan and host unforgettable events on Eventeev",
+    exact: true,
+  },
 ];
 

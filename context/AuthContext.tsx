@@ -8,7 +8,7 @@ interface AuthContextType {
   user: any | null
   session: any | null
   loading: boolean
-  signUp: (firstName: string, lastName: string, email: string, password: string) => Promise<{ error: any | null }>
+  signUp: (firstName: string, lastName: string, email: string, password: string, referralCode?: string) => Promise<{ error: any | null }>
   signIn: (email: string, password: string, rememberMe?: boolean) => Promise<{ error: any | null }>
   signOut: () => Promise<void>
   resetPassword: (email: string) => Promise<{ error: any | null }>
@@ -48,8 +48,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     initAuth()
   }, [])
 
-  const signUp = async (firstName: string, lastName: string, email: string, password: string) => {
-    const { user: newUser, error } = await authService.signUp({ firstName, lastName, email, password })
+  const signUp = async (firstName: string, lastName: string, email: string, password: string, referralCode?: string) => {
+    const { user: newUser, error } = await authService.signUp({ firstName, lastName, email, password, referralCode })
     
     if (!error && newUser) {
       setUser(newUser)
