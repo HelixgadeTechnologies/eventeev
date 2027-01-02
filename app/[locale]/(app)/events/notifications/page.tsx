@@ -2,6 +2,7 @@
 
 import { useState, useEffect } from "react";
 import Link from "next/link";
+import { useRouter } from "@/i18n/routing";
 import { FaAngleLeft } from "react-icons/fa6";
 import { FiSearch, FiMoreHorizontal, FiBell, FiTrash2, FiCheckCircle } from "react-icons/fi";
 import Avatar from "@/components/ui/Avatar";
@@ -57,6 +58,7 @@ const typeConfig: Record<string, { icon: React.ReactNode; bg: string; dot: strin
 };
 
 export default function NotificationsPage() {
+  const router = useRouter();
   const [notifications, setNotifications] = useState<ApiNotification[]>([]);
   const [loading, setLoading] = useState(true);
   const [page, setPage] = useState(1);
@@ -105,6 +107,13 @@ export default function NotificationsPage() {
     const { error } = await notificationService.markAsRead(id);
     if (!error) {
       setNotifications(notifications.map((n) => (n._id === id ? { ...n, isRead: true } : n)));
+    }
+  };
+
+  const handleNotificationClick = async (notification: ApiNotification) => {
+    await handleMarkRead(notification._id, notification.isRead);
+    if (notification.link) {
+      router.push(notification.link);
     }
   };
 
@@ -200,7 +209,7 @@ export default function NotificationsPage() {
                   return (
                     <div
                       key={notification._id}
-                      onClick={() => handleMarkRead(notification._id, notification.isRead)}
+                      onClick={() => handleNotificationClick(notification)}
                       className={`group relative flex items-center gap-4 p-4 rounded-2xl border transition-all duration-300 cursor-pointer ${
                         notification.isRead
                           ? "bg-white border-gray-50 hover:border-gray-100"

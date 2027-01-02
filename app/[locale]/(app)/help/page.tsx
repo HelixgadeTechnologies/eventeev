@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useState, useMemo, useEffect, useCallback } from "react";
+import { useSearchParams } from "next/navigation";
 import { Link } from "@/i18n/routing";
 import { useAuth } from "@/context/AuthContext";
 import { profileService } from "@/lib/services/profile.service";
@@ -135,6 +136,8 @@ const QUICK_TOPICS: Array<{
 
 export default function HelpCenterPage() {
   const { user } = useAuth();
+  const searchParams = useSearchParams();
+  const targetTicketId = searchParams?.get("ticket");
   const [searchQuery, setSearchQuery] = useState("");
   const [activeCategory, setActiveCategory] = useState<FaqCategory>("All");
   const [openIndex, setOpenIndex] = useState<number | null>(0);
@@ -157,9 +160,18 @@ export default function HelpCenterPage() {
   const loadMyTickets = useCallback(async () => {
     setLoadingTickets(true);
     const { data } = await profileService.getMySupportTickets();
-    setTickets(data || []);
+    const list = data || [];
+    setTickets(list);
+    if (targetTicketId && list.some((t: any) => (t._id || t.id) === targetTicketId)) {
+      setExpandedTicketId(targetTicketId);
+      setTimeout(() => {
+        document
+          .getElementById(`support-ticket-${targetTicketId}`)
+          ?.scrollIntoView({ behavior: "smooth", block: "center" });
+      }, 150);
+    }
     setLoadingTickets(false);
-  }, []);
+  }, [targetTicketId]);
 
   useEffect(() => {
     loadMyTickets();
@@ -686,7 +698,11 @@ export default function HelpCenterPage() {
                   : "bg-amber-50 border-amber-200 text-amber-700";
 
               return (
-                <div key={id} className="p-5 md:p-6 space-y-4">
+                <div
+                  key={id}
+                  id={`support-ticket-${id}`}
+                  className="p-5 md:p-6 space-y-4"
+                >
                   <button
                     type="button"
                     onClick={() => setExpandedTicketId(isExpanded ? null : id)}
@@ -731,21 +747,26 @@ export default function HelpCenterPage() {
 
                   {isExpanded && (
                     <div className="pt-3 border-t border-[#F0F2F5] space-y-3">
-                      <div className="p-3.5 rounded-xl bg-gray-50 border border-[#F0F2F5] space-y-1">
-                        <div className="flex items-center justify-between text-[11px]">
-                          <span className="font-bold text-[#1D2739]">
-                            You ({ticket.name})
-                          </span>
-                          <span className="text-[#667185]">
-                            {ticket.createdAt
-                              ? new Date(ticket.createdAt).toLocaleString()
-                              : ""}
-                          </span>
+                      {!(
+                        replies[0]?.senderRole === "admin" &&
+                        replies[0]?.message === ticket.message
+                      ) && (
+                        <div className="p-3.5 rounded-xl bg-gray-50 border border-[#F0F2F5] space-y-1">
+                          <div className="flex items-center justify-between text-[11px]">
+                            <span className="font-bold text-[#1D2739]">
+                              You ({ticket.name})
+                            </span>
+                            <span className="text-[#667185]">
+                              {ticket.createdAt
+                                ? new Date(ticket.createdAt).toLocaleString()
+                                : ""}
+                            </span>
+                          </div>
+                          <p className="text-xs text-[#344054] whitespace-pre-wrap leading-relaxed">
+                            {ticket.message}
+                          </p>
                         </div>
-                        <p className="text-xs text-[#344054] whitespace-pre-wrap leading-relaxed">
-                          {ticket.message}
-                        </p>
-                      </div>
+                      )}
 
                       {replies.map((rep: any, idx: number) => {
                         const isAdmin = rep.senderRole === "admin";
