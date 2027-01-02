@@ -11,6 +11,7 @@ export interface SignUpData {
 export interface SignInData {
   email: string
   password: string
+  rememberMe?: boolean
 }
 
 export class AuthService {
@@ -37,11 +38,22 @@ export class AuthService {
    */
   async signIn(data: SignInData) {
     try {
-      const response = await axios.post('/api/auth/login', data);
+      const rememberMe = Boolean(data.rememberMe);
+      const response = await axios.post('/api/auth/login', {
+        email: data.email,
+        password: data.password,
+        rememberMe,
+      });
       const { user, token } = response.data;
       const mappedUser = user ? { ...user, id: user.id || user._id } : null;
       if (token && typeof window !== 'undefined') {
-        localStorage.setItem('x-auth-token', token);
+        if (rememberMe) {
+          localStorage.setItem('x-auth-token', token);
+          sessionStorage.removeItem('x-auth-token');
+        } else {
+          sessionStorage.setItem('x-auth-token', token);
+          localStorage.removeItem('x-auth-token');
+        }
       }
       return { user: mappedUser, session: { access_token: token, user: mappedUser }, error: null }
     } catch (error: any) {
@@ -56,6 +68,7 @@ export class AuthService {
     try {
       if (typeof window !== 'undefined') {
         localStorage.removeItem('x-auth-token');
+        sessionStorage.removeItem('x-auth-token');
       }
       await axios.post('/api/auth/logout');
     } catch (e) {

@@ -1,7 +1,7 @@
 import { io, Socket } from 'socket.io-client';
 import axiosInstance from "../axios";
 
-const SOCKET_URL = 'https://eventeevapi.onrender.com';
+const SOCKET_URL = process.env.NEXT_PUBLIC_API_URL || 'https://eventeevapi.onrender.com';
 
 export interface Message {
   id?: string;
@@ -38,6 +38,7 @@ export interface Room {
 
 class ChatService {
   private socket: Socket | null = null;
+  private activeRoomId: string | null = null;
   private connectionStatus: 'connected' | 'connecting' | 'disconnected' = 'disconnected';
   private connectionListeners: ((status: 'connected' | 'connecting' | 'disconnected') => void)[] = [];
 
@@ -82,6 +83,9 @@ class ChatService {
 
     this.socket.on('connect', () => {
       this.notifyStatus('connected');
+      if (this.activeRoomId) {
+        this.socket?.emit('join_room', this.activeRoomId);
+      }
     });
 
     this.socket.on('disconnect', () => {
@@ -97,14 +101,52 @@ class ChatService {
   }
 
   joinRoom(roomId: string) {
-    if (this.socket) {
+    this.activeRoomId = roomId;
+    if (this.socket?.connected) {
       this.socket.emit('join_room', roomId);
     }
   }
 
-  sendMessage(data: { room: string; sender: string; content: string; type: string }) {
-    if (this.socket) {
+  leaveRoom(roomId: string) {
+    if (this.activeRoomId === roomId) {
+      this.activeRoomId = null;
+    }
+    if (this.socket?.connected) {
+      this.socket.emit('leave_room', roomId);
+    }
+  }
+
+  sendMessage(
+    data: { room: string; sender: string; content: string; type: string },
+    ack?: (res: { ok: boolean; message?: any; error?: string }) => void
+  ) {
+    if (!this.socket || !this.socket.connected) {
+      ack?.({ ok: false, error: 'Not connected to chat server. Please wait for reconnection.' });
+      return;
+    }
+    if (ack) {
+      this.socket.emit('send_message', data, ack);
+    } else {
       this.socket.emit('send_message', data);
+    }
+  }
+
+  onError(callback: (err: { message?: string }) => void) {
+    if (this.socket) {
+      this.socket.on('error', callback);
+      this.socket.on('chat_access_denied', callback);
+    }
+  }
+
+  offError(callback?: (err: any) => void) {
+    if (this.socket) {
+      if (callback) {
+        this.socket.off('error', callback);
+        this.socket.off('chat_access_denied', callback);
+      } else {
+        this.socket.off('error');
+        this.socket.off('chat_access_denied');
+      }
     }
   }
 
@@ -141,6 +183,7 @@ class ChatService {
   }
 
   disconnect() {
+    this.activeRoomId = null;
     if (this.socket) {
       this.socket.disconnect();
       this.socket = null;
@@ -286,40 +329,16 @@ class ChatService {
         }
       }
 
-      // 3. Resilient fallback: Use scoped deterministic pair key so multiple admins don't collide
-      const pairKey = currentUserId ? [currentUserId, attendee.id].sort().join('_') : attendee.id;
-      const fallbackRoomId = `dm_${eventId}_${pairKey}`;
-
-      const directRoom: Room = {
-        id: fallbackRoomId,
-        name: attendee.name,
-        type: 'private',
-        isGroup: false,
-        participantIds: pIds,
-        leadParticipant: {
-          name: attendee.name,
-          id: attendee.id,
-        }
+      return {
+        data: null,
+        error: { message: 'Unable to open a direct chat room on the server.' },
       };
-
-      return { data: directRoom, error: null };
     } catch (error: any) {
-      console.warn('Direct room resolution warning:', error);
-      const pairKey = currentUserId ? [currentUserId, attendee.id].sort().join('_') : attendee.id;
-      const fallbackRoomId = `dm_${eventId}_${pairKey}`;
-
-      const directRoom: Room = {
-        id: fallbackRoomId,
-        name: attendee.name,
-        type: 'private',
-        isGroup: false,
-        participantIds: currentUserId ? [currentUserId, attendee.id] : [attendee.id],
-        leadParticipant: {
-          name: attendee.name,
-          id: attendee.id,
-        }
+      console.warn('Direct room resolution error:', error);
+      return {
+        data: null,
+        error: error.response?.data || { message: 'Unable to open direct chat.' },
       };
-      return { data: directRoom, error: null };
     }
   }
 }

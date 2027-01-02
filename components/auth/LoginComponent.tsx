@@ -22,7 +22,7 @@ export default function LoginComponent() {
   const [userData, setUserData] = useState({
     email: "",
     password: "",
-    checkbox: false, // Default to checked
+    rememberMe: false,
   });
   const [error, setError] = useState("");
   const [showErrorModal, setShowErrorModal] = useState(false);
@@ -36,10 +36,10 @@ export default function LoginComponent() {
   }, [user, authLoading, router]);
 
   const handleInputChange = (e: ChangeEvent<HTMLInputElement>) => {
-    const { name, value } = e.target;
+    const { name, type, value, checked } = e.target;
     setUserData((prev) => ({
       ...prev,
-      [name]: value,
+      [name]: type === "checkbox" ? checked : value,
     }));
     if (error) setError("");
   };
@@ -63,7 +63,11 @@ export default function LoginComponent() {
     }
 
     try {
-      const { error: signInError } = await signIn(userData.email, userData.password);
+      const { error: signInError } = await signIn(
+        userData.email,
+        userData.password,
+        userData.rememberMe
+      );
 
       if (signInError) {
         setError(signInError.message || "Invalid email or password");
@@ -142,9 +146,9 @@ export default function LoginComponent() {
           <div className="flex items-center justify-between text-sm">
             <Checkbox
               label={t('rememberMe')}
-              name="checkbox"
+              name="rememberMe"
               onChange={handleInputChange}
-              checked={userData.checkbox}
+              checked={userData.rememberMe}
             />
             <Link
               href="/forgot-password"
