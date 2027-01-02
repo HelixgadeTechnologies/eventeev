@@ -22,6 +22,26 @@ export class UploadService {
       };
     }
   }
+
+  /**
+   * Upload a general file (image, PDF, doc, CSV, zip, etc.) to Cloudinary
+   */
+  async uploadFile(file: File) {
+    try {
+      const formData = new FormData();
+      formData.append('file', file);
+
+      const response = await axiosInstance.post('/api/upload/file', formData);
+
+      return { data: response.data, error: null };
+    } catch (error: any) {
+      console.error('File upload failed:', error);
+      return {
+        data: null,
+        error: error.response?.data || { message: 'File upload failed' },
+      };
+    }
+  }
 }
 
 export const uploadService = new UploadService();
