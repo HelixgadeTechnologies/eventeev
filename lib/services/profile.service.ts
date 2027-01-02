@@ -243,6 +243,41 @@ class ProfileService {
       };
     }
   }
+
+  /**
+   * Fetch logged-in user's support tickets and admin replies
+   */
+  async getMySupportTickets() {
+    try {
+      const response = await axiosInstance.get("/api/support/my-tickets");
+      return {
+        data: Array.isArray(response.data?.tickets) ? response.data.tickets : [],
+        error: null,
+      };
+    } catch (error: any) {
+      return {
+        data: [],
+        error: error.response?.data || { message: "Failed to load support tickets" },
+      };
+    }
+  }
+
+  /**
+   * Post a follow-up reply on a user's own support ticket
+   */
+  async replyToSupportTicket(ticketId: string, message: string) {
+    try {
+      const response = await axiosInstance.post(`/api/support/tickets/${ticketId}/reply`, {
+        message,
+      });
+      return { data: response.data, error: null };
+    } catch (error: any) {
+      return {
+        data: null,
+        error: error.response?.data || { message: "Failed to send reply" },
+      };
+    }
+  }
 }
 
 export const profileService = new ProfileService();
